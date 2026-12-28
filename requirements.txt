@@ -1,0 +1,4 @@
+# 固定版本，避免追蹤器或訓練預設值在升級後改變。
+# 使用 NVIDIA GPU 時，先依 https://pytorch.org 安裝對應 CUDA 版本的 torch 與 torchvision，再安裝本檔。
+ultralytics==8.4.262
+PyYAML>=6.0

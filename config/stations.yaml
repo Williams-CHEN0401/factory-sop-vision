@@ -1,0 +1,30 @@
+# 工位與模型設定。每支全身鏡頭對應一個工位，各自獨立追蹤。
+
+model:
+  detect: yolo26s.pt                  # --mode detect / track 使用
+  pose: yolo26s-pose.pt               # --mode pose 使用；自訓完成後改成 runs/pose/<名稱>/weights/best.pt
+  tracker: ultralytics-tracker.yaml   # 對照組：bytetrack.yaml
+  imgsz: 640                          # 人在畫面中太小時改 960，速度會變慢
+  device:                             # 留空＝自動；可填 0（第一張 GPU）或 cpu
+  detect_conf: 0.25                   # 人形偵測的最低信心值
+  track_conf: 0.1                     # 追蹤器需要低信心的框來接續被遮擋的人，不要調太高
+  keypoint_conf: 0.5                  # 關節點低於此值視為看不到
+
+stations:
+  - id: station_1                     # 只能用英數、底線、連字號，會用在檔名與畫面上
+    name: 主工位
+    # 影片路徑、rtsp:// 網址或攝影機編號。帳號密碼不要寫在這裡，請放在環境變數。
+    source: ${STATION_1_SOURCE}
+    process_fps: 15
+    # 工位在地面上的範圍，依序列出多邊形頂點，座標是畫面寬高的比例（0～1）。
+    zone: [[0.15, 0.40], [0.85, 0.40], [0.95, 1.00], [0.05, 1.00]]
+    confirm_seconds: 1.0              # 在區域內站滿幾秒才認定為作業員，用來排除路過的人
+    hold_seconds: 2.0                 # 作業員短暫消失時，保留幾秒才放掉
+
+  - id: station_2
+    name: 第二工位
+    source: ${STATION_2_SOURCE}
+    process_fps: 15
+    zone: [[0.15, 0.40], [0.85, 0.40], [0.95, 1.00], [0.05, 1.00]]
+    confirm_seconds: 1.0
+    hold_seconds: 2.0

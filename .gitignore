@@ -1,0 +1,21 @@
+.venv/
+__pycache__/
+.claude/settings.local.json
+
+# 模型檔太大，另外備份
+*.pt
+*.onnx
+*.engine
+
+# 以下含作業員影像或骨架資料，不進版本庫
+labeling/
+exports/
+datasets/
+output/
+runs/
+videos/
+*.mp4
+*.avi
+*.mkv
+*.mov
+*.jsonl

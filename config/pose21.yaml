@@ -1,0 +1,23 @@
+# 自訓骨架的資料集設定：官方 17 點，加上左右手掌中心與左右腳尖，共 21 點。
+# 相對路徑以專案資料夾為準，請在專案資料夾內執行 train_pose.py。
+
+path: datasets/factory-pose
+train: images/train
+val: images/val
+
+kpt_shape: [21, 3]    # x、y、可見度（0 沒標註、1 被遮住、2 看得到）
+flip_idx: [0, 2, 1, 4, 3, 6, 5, 8, 7, 10, 9, 12, 11, 14, 13, 16, 15, 18, 17, 20, 19]
+
+# 每個點的容許誤差。前 17 個是 COCO 官方值；手掌沿用手腕、腳尖沿用腳踝，是暫定值，
+# 等有「同一張圖由不同人標註」的資料後，再依實際標註誤差調整。
+kpt_oks_sigmas: [0.026, 0.025, 0.025, 0.035, 0.035, 0.079, 0.079, 0.072, 0.072, 0.062, 0.062,
+                 0.107, 0.107, 0.087, 0.087, 0.089, 0.089, 0.062, 0.062, 0.089, 0.089]
+
+names:
+  0: person
+
+kpt_names:
+  0: [nose, left_eye, right_eye, left_ear, right_ear, left_shoulder, right_shoulder,
+      left_elbow, right_elbow, left_wrist, right_wrist, left_hip, right_hip,
+      left_knee, right_knee, left_ankle, right_ankle,
+      left_palm, right_palm, left_toe, right_toe]
