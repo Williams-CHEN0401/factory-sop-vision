@@ -1,0 +1,23 @@
+# 入口的轉送規則。用固定檔案設定，入口就不需要讀取 Docker（官方做法會用到 docker.sock）。
+http:
+  routers:
+    server:
+      entryPoints: [web]
+      rule: >-
+        (Host(`localhost`) || Host(`127.0.0.1`)) &&
+        (PathPrefix(`/api/`) || PathPrefix(`/static/`) || PathPrefix(`/admin`) || PathPrefix(`/django-rq`))
+      service: server
+    ui:
+      entryPoints: [web]
+      rule: Host(`localhost`) || Host(`127.0.0.1`)
+      service: ui
+
+  services:
+    server:
+      loadBalancer:
+        servers:
+          - url: http://cvat_server:8080
+    ui:
+      loadBalancer:
+        servers:
+          - url: http://cvat_ui:8000

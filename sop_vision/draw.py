@@ -40,10 +40,22 @@ def draw(
     return image
 
 
+def draw_people(frame: np.ndarray, persons: list[Person], keypoint_conf: float) -> np.ndarray:
+    """只畫人框和骨架，用在還沒設定工位範圍的即時畫面。"""
+    image = frame.copy()
+    thickness = max(2, round(image.shape[0] / 360))
+    for person in persons:
+        x1, y1, x2, y2 = map(int, person.box)
+        cv2.rectangle(image, (x1, y1), (x2, y2), GREY, thickness)
+        if person.keypoints is not None:
+            _draw_skeleton(image, person.keypoints, GREEN, thickness, keypoint_conf)
+    return image
+
+
 def draw_prelabel(frame: np.ndarray, people: list[LabelledPerson]) -> np.ndarray:
     """白色實心點是模型有把握的，橘色空心圈是待人工確認的。"""
     image = frame.copy()
-    thickness = max(1, round(image.shape[0] / 540))
+    thickness = max(2, round(image.shape[0] / 360))  # 縮圖上也要看得清楚
     for person in people:
         x1, y1, x2, y2 = map(int, person.box)
         cv2.rectangle(image, (x1, y1), (x2, y2), GREEN, thickness)

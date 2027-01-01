@@ -8,6 +8,7 @@ __pycache__/
 *.engine
 
 # 以下含作業員影像或骨架資料，不進版本庫
+projects/
 labeling/
 exports/
 datasets/

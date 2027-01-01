@@ -96,7 +96,7 @@ def extract_clip(
 
     if not PERSON_CODE_PATTERN.fullmatch(person_code):
         raise LabelError(f"作業員代號「{person_code}」只能用英數和連字號，例如 op1")
-    clip_id = _clip_id(video)
+    clip_id = clip_id_of(video)
     if any(clip["id"] == clip_id for clip in batch.clips):
         raise LabelError(f"{video.name} 已經在這個批次裡")
 
@@ -123,7 +123,7 @@ def extract_clip(
             height, width = frame.shape[:2]
             stem = image_name(station_id, person_code, clip_id, now)
             path = batch.images_dir / f"{stem}.jpg"
-            _write_jpeg(path, frame)
+            path.write_bytes(encode_jpeg(frame))
             written.append(path)
             selected.append((stem, (width, height), [to_labelled(p, width, height, sure_conf) for p in people]))
 
@@ -140,7 +140,7 @@ def extract_clip(
                 folder = batch.folder / "preview"
                 folder.mkdir(exist_ok=True)
                 image = cv2.imdecode(np.fromfile(batch.images_dir / f"{stem}.jpg", np.uint8), cv2.IMREAD_COLOR)
-                _write_jpeg(folder / f"{stem}.jpg", draw_prelabel(image, people))
+                (folder / f"{stem}.jpg").write_bytes(encode_jpeg(draw_prelabel(image, people)))
         batch.clips.append(
             {"id": clip_id, "file": video.name, "station": station_id, "person": person_code, "images": len(selected)}
         )
@@ -153,16 +153,16 @@ def extract_clip(
     return len(selected)
 
 
-def _clip_id(video: Path) -> str:
+def clip_id_of(video: Path) -> str:
     """檔名可能含中文，改用檔名和大小算出的短代碼。"""
     return hashlib.sha1(f"{video.name}|{video.stat().st_size}".encode()).hexdigest()[:8]
 
 
-def _write_jpeg(path: Path, image: np.ndarray) -> None:
+def encode_jpeg(image: np.ndarray) -> bytes:
+    """cv2.imwrite 在 Windows 上不支援中文路徑，所以先編碼，再用一般的方式寫檔。"""
     import cv2
 
-    # cv2.imwrite 在 Windows 上不支援中文路徑，所以先編碼再寫檔。
     ok, data = cv2.imencode(".jpg", image, [cv2.IMWRITE_JPEG_QUALITY, JPEG_QUALITY])
     if not ok:
-        raise LabelError(f"無法寫出圖片：{path}")
-    data.tofile(path)
+        raise LabelError("圖片無法轉成 JPEG")
+    return data.tobytes()

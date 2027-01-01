@@ -32,6 +32,7 @@ class ImportReport:
     unconfirmed: Counter = field(default_factory=Counter)  # 依關節點名稱
     outside: int = 0
     no_points: int = 0
+    box_only: list[str] = field(default_factory=list)
     unreviewed: list[str] = field(default_factory=list)
     emptied: list[str] = field(default_factory=list)
     not_exported: list[str] = field(default_factory=list)
@@ -67,9 +68,10 @@ def import_labels(batch: LabelBatch, export: Path, dataset: Path, val_people: se
                 compare = (old.points[:, 2] == SURE) & (person.points[:, 2] != MISSING)
                 moved, sure = moved + int((far & compare).sum()), sure + int(compare.sum())
             _finish(person, old, size, report)
-        labels[stem] = [person for person in people if (person.points[:, 2] != MISSING).any()]
-        report.no_points += len(people) - len(labels[stem])
-        report.people += len(labels[stem])
+            if not (person.points[:, 2] != MISSING).any():
+                report.box_only.append(stem)  # 人還在畫面上，拿掉整個人會讓模型學成那裡沒有人
+        labels[stem] = people
+        report.people += len(people)
     if sure and moved > sure / 2:
         raise LabelError("超過一半的關節點和預標差很遠，可能是關節點順序不同。請確認 CVAT 工作是用這個批次的 cvat_labels.json 建立的")
 

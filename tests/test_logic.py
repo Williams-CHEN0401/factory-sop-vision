@@ -16,7 +16,7 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from sop_vision.config import ConfigError, ModelSettings, Station, load_config  # noqa: E402
+from sop_vision.config import ConfigError, ModelSettings, Station, load_config, samples_folder  # noqa: E402
 from sop_vision.label_batch import (  # noqa: E402
     SURE, UNCONFIRMED, LabelBatch, LabelError, cvat_label, image_name, to_yolo_row,
 )  # fmt: skip
@@ -57,6 +57,17 @@ class ConfigTest(unittest.TestCase):
     def test_unknown_station(self):
         with self.assertRaisesRegex(ConfigError, "nope"):
             load_config(self.PATH, ["nope"])
+
+    def test_samples_folder(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "storage.yaml"
+            self.assertEqual(samples_folder(path), Path(__file__).resolve().parent.parent / "labeling")
+            path.write_text("samples: F:/factory-sop-samples", encoding="utf-8")
+            self.assertEqual(samples_folder(path), Path("F:/factory-sop-samples"))
+            for text in ("samples:", "samples: 5", "samples: F:", 'samples: "F:\\資料"', "F:/x"):
+                path.write_text(text, encoding="utf-8")
+                with self.subTest(text), self.assertRaisesRegex(ConfigError, "storage.yaml"):
+                    samples_folder(path)
 
 
 class GeometryTest(unittest.TestCase):
@@ -363,6 +374,17 @@ class LabelImportTest(unittest.TestCase):
         _, box = (row[1:5] * [640, 480, 640, 480] for row in self.label("train", self.stems[0]))
         self.assertGreater(box[3], 340)
         self.assertGreater(box[2], 60)
+
+    def test_person_without_confirmed_points_keeps_the_box(self):
+        stem = self.stems[0]
+        unsure = to_labelled(pose_person(400, conf=0.1), *self.SIZE, 0.5)
+        self.batch.add_image(stem, *self.SIZE, [*self.batch.people(stem), unsure])
+        self.people[stem].append(unsure)
+        report = self.run_import()
+        self.assertEqual((report.box_only, report.people), ([stem], 3))
+        row = self.label("train", stem)[1]
+        self.assertFalse(row[5:].any())
+        np.testing.assert_allclose(row[1:5] * [640, 480, 640, 480], [400, 210, 100, 400], atol=0.01)
 
     def test_unreviewed_image_is_skipped(self):
         self.people[self.stems[0]] = self.batch.people(self.stems[0])

@@ -2,3 +2,5 @@
 # 使用 NVIDIA GPU 時，先依 https://pytorch.org 安裝對應 CUDA 版本的 torch 與 torchvision，再安裝本檔。
 ultralytics==8.4.262
 PyYAML>=6.0
+psutil
+requests

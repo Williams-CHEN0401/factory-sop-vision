@@ -1,4 +1,4 @@
-"""讀取並檢查 stations.yaml。"""
+"""讀取並檢查 config 資料夾裡的設定。"""
 
 from __future__ import annotations
 
@@ -11,6 +11,8 @@ import yaml
 
 ENV_PATTERN = re.compile(r"\$\{(\w+)\}")
 STATION_ID_PATTERN = re.compile(r"[A-Za-z0-9_-]+")
+ROOT = Path(__file__).resolve().parent.parent
+STORAGE_CONFIG = ROOT / "config" / "storage.yaml"
 LIVE_PREFIXES = ("rtsp://", "rtsps://", "http://", "https://")
 
 
@@ -43,6 +45,18 @@ class Station:
     @property
     def is_live(self) -> bool:
         return isinstance(self.source, int) or self.source.lower().startswith(LIVE_PREFIXES)
+
+
+def samples_folder(path: Path = STORAGE_CONFIG) -> Path:
+    """骨架樣本存放的資料夾；沒有設定時放在專案的 labeling。"""
+    try:
+        data = (yaml.safe_load(path.read_text(encoding="utf-8")) or {}) if path.is_file() else {}
+    except yaml.YAMLError:
+        data = None
+    folder = data.get("samples", "labeling") if isinstance(data, dict) else None
+    if not isinstance(folder, str) or not folder.strip():
+        raise ConfigError(f"{path.name} 的 samples 要填資料夾路徑")
+    return ROOT / folder  # folder 是完整路徑時，ROOT 不會有作用
 
 
 def load_config(path: str | Path, only: list[str] | None = None) -> tuple[ModelSettings, list[Station]]:

@@ -100,13 +100,14 @@ def _receive(station: Station, done: threading.Event, publish) -> None:
     # 走 TCP，避免 UDP 掉封包造成缺格。使用者已自行設定時不覆蓋。
     os.environ.setdefault("OPENCV_FFMPEG_CAPTURE_OPTIONS", "rtsp_transport;tcp")
     is_camera_index = isinstance(station.source, int)
-    timeouts = [cv2.CAP_PROP_OPEN_TIMEOUT_MSEC, 10_000, cv2.CAP_PROP_READ_TIMEOUT_MSEC, 10_000]
+    # 解碼執行緒每多一個，畫面就晚一張。預設會用到 16 個，15 fps 的鏡頭會因此慢 1 秒。
+    options = [cv2.CAP_PROP_OPEN_TIMEOUT_MSEC, 10_000, cv2.CAP_PROP_READ_TIMEOUT_MSEC, 10_000, cv2.CAP_PROP_N_THREADS, 2]
     delay = 1.0
     while not done.is_set():
         if is_camera_index:
             capture = cv2.VideoCapture(station.source)
         else:
-            capture = cv2.VideoCapture(station.source, cv2.CAP_FFMPEG, timeouts)
+            capture = cv2.VideoCapture(station.source, cv2.CAP_FFMPEG, options)
         try:
             while not done.is_set():
                 ok, frame = capture.read()

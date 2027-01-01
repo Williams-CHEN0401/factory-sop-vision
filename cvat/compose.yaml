@@ -1,0 +1,169 @@
+# 標註軟體 CVAT，只供這台電腦使用：http://localhost:8095
+#
+# 依官方 v2.87.0 的 docker-compose.yml 精簡：
+# - 拿掉統計分析（ClickHouse、Vector、Grafana）和用不到的 webhook、品質報告、共識標註。
+# - 8080 埠已被其他網站使用，改用 8095，並只綁定本機。
+# - 除了入口（proxy），其他容器都不能連外網，作業員影像不會傳出去。
+# - 限制記憶體和 CPU，避免影響同一台主機上的網站。
+#
+# 升級時要同時改 server 和 ui 的版本，並先備份 cvat_db 和 cvat_data。
+
+name: cvat
+
+x-backend-env: &backend-env
+  CVAT_POSTGRES_HOST: cvat_db
+  CVAT_REDIS_INMEM_HOST: cvat_redis_inmem
+  CVAT_REDIS_INMEM_PORT: 6379
+  CVAT_REDIS_ONDISK_HOST: cvat_redis_ondisk
+  CVAT_REDIS_ONDISK_PORT: 6666
+  CVAT_LOG_IMPORT_ERRORS: "true"
+  CVAT_NUM_PROXIES: "1"
+  CVAT_BASE_URL: http://localhost:8095
+  CVAT_NEWS_ENABLED: "false"
+  # 以下兩個是空值也要保留，少了就無法啟動。
+  CVAT_REDIS_INMEM_PASSWORD: ""
+  SMOKESCREEN_OPTS: ""
+
+x-backend-volumes: &backend-volumes
+  - data:/home/django/data
+  - keys:/home/django/keys
+  - logs:/home/django/logs
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: 10m
+    max-file: "3"
+
+services:
+  proxy:
+    image: traefik:v3.8
+    container_name: cvat_proxy
+    restart: unless-stopped
+    command:
+      - --global.checknewversion=false
+      - --global.sendanonymoususage=false
+      - --entrypoints.web.address=:8080
+      - --providers.file.filename=/etc/traefik/routes.yml
+    ports:
+      - 127.0.0.1:8095:8080
+    volumes:
+      - ./routes.yml:/etc/traefik/routes.yml:ro
+    networks: [edge, internal]
+    mem_limit: 128m
+    logging: *logging
+
+  cvat_ui:
+    image: cvat/ui:v2.87.0
+    container_name: cvat_ui
+    restart: unless-stopped
+    depends_on: [cvat_server]
+    networks: [internal]
+    mem_limit: 128m
+    logging: *logging
+
+  cvat_server:
+    image: cvat/server:v2.87.0
+    container_name: cvat_server
+    restart: unless-stopped
+    depends_on: [cvat_db, cvat_redis_inmem, cvat_redis_ondisk, cvat_opa]
+    environment:
+      <<: *backend-env
+      ALLOWED_HOSTS: "*"
+      ADAPTIVE_AUTO_ANNOTATION: "false"
+      NUMPROCS: 2
+    command: init run server nginx
+    volumes: *backend-volumes
+    networks:
+      internal:
+        aliases: [cvat-server]
+    mem_limit: 2g
+    cpus: 4
+    logging: *logging
+
+  cvat_worker:
+    image: cvat/server:v2.87.0
+    container_name: cvat_worker
+    restart: unless-stopped
+    depends_on: [cvat_db, cvat_redis_inmem, cvat_redis_ondisk]
+    environment:
+      <<: *backend-env
+      NUMPROCS: 2
+    command: run worker annotation chunks import export notifications cleaning --with-scheduler
+    volumes: *backend-volumes
+    networks: [internal]
+    mem_limit: 2g
+    cpus: 4
+    logging: *logging
+
+  cvat_opa:
+    image: openpolicyagent/opa:1.23.3
+    container_name: cvat_opa
+    restart: unless-stopped
+    command:
+      - run
+      - --server
+      - --addr=:8181
+      - --log-level=error
+      - --disable-telemetry
+      - --set=services.cvat.url=http://cvat-server:8080
+      - --set=bundles.cvat.service=cvat
+      - --set=bundles.cvat.resource=/api/auth/rules
+      - --set=bundles.cvat.polling.min_delay_seconds=5
+      - --set=bundles.cvat.polling.max_delay_seconds=15
+    networks:
+      internal:
+        aliases: [opa]
+    mem_limit: 256m
+    logging: *logging
+
+  cvat_db:
+    image: postgres:15-alpine
+    container_name: cvat_db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: root
+      POSTGRES_DB: cvat
+      # 不需要密碼：資料庫只在 internal 網路內，沒有對外開埠。
+      POSTGRES_HOST_AUTH_METHOD: trust
+    volumes:
+      - db:/var/lib/postgresql/data
+    networks: [internal]
+    mem_limit: 512m
+    logging: *logging
+
+  cvat_redis_inmem:
+    image: redis:7.2.17-alpine
+    container_name: cvat_redis_inmem
+    restart: unless-stopped
+    command: [redis-server, --save, "60", "100", --appendonly, "yes"]
+    volumes:
+      - inmem_db:/data
+    networks: [internal]
+    mem_limit: 256m
+    logging: *logging
+
+  cvat_redis_ondisk:
+    image: apache/kvrocks:2.17.0
+    container_name: cvat_redis_ondisk
+    restart: unless-stopped
+    init: true
+    command: [--compact-cron, "0 3 * * *"]
+    volumes:
+      - cache_db:/var/lib/kvrocks
+    networks: [internal]
+    mem_limit: 512m
+    logging: *logging
+
+volumes:
+  db:
+  data:
+  keys:
+  logs:
+  inmem_db:
+  cache_db:
+
+networks:
+  edge:
+  internal:
+    internal: true

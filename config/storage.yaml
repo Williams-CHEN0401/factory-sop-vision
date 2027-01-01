@@ -1,0 +1,4 @@
+# 骨架樣本（短片、圖片、預標結果）存放的資料夾。app.py 和 label_tool.py 共用這個設定。
+# 換電腦或換磁碟時改這裡，再重新啟動 app.py；舊的樣本要自己搬到新位置。
+# 相對路徑從專案資料夾算起，例如 labeling。
+samples: F:/factory-sop-samples

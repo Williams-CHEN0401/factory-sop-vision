@@ -14,7 +14,7 @@ from pathlib import Path
 
 import yaml
 
-from sop_vision.config import STATION_ID_PATTERN, ConfigError, ModelSettings
+from sop_vision.config import STATION_ID_PATTERN, ConfigError, ModelSettings, samples_folder
 from sop_vision.label_batch import LabelBatch, LabelError
 from sop_vision.label_import import ImportReport, import_labels
 from sop_vision.video import VideoError
@@ -47,7 +47,7 @@ def parse_args() -> argparse.Namespace:
     back.add_argument("--data", default="config/pose21.yaml", help="資料集設定檔")
 
     for command in (extract, back):
-        command.add_argument("--root", type=Path, default=Path("labeling"), help="批次的上層資料夾")
+        command.add_argument("--root", type=Path, help="批次的上層資料夾；不填就用 config/storage.yaml 的設定")
     return parser.parse_args()
 
 
@@ -100,6 +100,7 @@ def print_report(report: ImportReport) -> None:
     if report.no_points:
         print(f"- {report.no_points} 個人沒有任何可用的點，已略過")
     for title, stems in (
+        ("個人的點都沒有人確認過，只保留人框，請到 CVAT 補標或刪除", report.box_only),
         ("張圖和預標完全相同，看起來還沒修正，已略過", report.unreviewed),
         ("張圖原本有人、匯出後沒有，已略過，請到 CVAT 確認", report.emptied),
         ("張圖不在匯出檔裡，已略過", report.not_exported),
@@ -112,6 +113,7 @@ def main() -> int:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s", datefmt="%H:%M:%S")
     args = parse_args()
     try:
+        args.root = args.root or samples_folder()
         (run_extract if args.command == "extract" else run_import)(args)
     except (ConfigError, LabelError, VideoError) as error:
         log.error("錯誤：%s", error)
