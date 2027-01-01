@@ -21,7 +21,7 @@ import numpy as np
 import yaml
 
 from .config import ROOT
-from .label_batch import SURE, LabelBatch, LabelError, LabelledPerson, to_yolo_row
+from .label_batch import SURE, LabelBatch, LabelError, LabelledPerson, clip_of, to_yolo_row
 
 POINTS = 17
 HELD_OUT_SHARE = 0.1  # 每天留一成的短片當驗證
@@ -38,6 +38,7 @@ class AutoReport:
     clips: Counter = field(default_factory=Counter)
     checked_by_people: bool = False  # 驗證資料是不是人工修正過的
     same_model: int = 0
+    synthetic: int = 0  # 訓練資料裡有幾張是合成的
 
 
 def held_out(batch: LabelBatch) -> set[str]:
@@ -49,7 +50,7 @@ def held_out(batch: LabelBatch) -> set[str]:
 def make_fix_batch(batch: LabelBatch, count: int = FIX_COUNT) -> LabelBatch | None:
     """從驗證用的短片平均挑幾張，另外成為一批，給人在 CVAT 修正。"""
     clips = held_out(batch)
-    stems = [stem for stem in sorted(batch.images) if _clip_of(stem) in clips]
+    stems = [stem for stem in sorted(batch.images) if clip_of(stem) in clips]
     if not stems:
         return None
     picked = {stems[round(position)] for position in np.linspace(0, len(stems) - 1, min(count, len(stems)))}
@@ -63,28 +64,31 @@ def make_fix_batch(batch: LabelBatch, count: int = FIX_COUNT) -> LabelBatch | No
                 os.link(batch.images_dir / target.name, target)  # 同一個檔案的另一個名字，不多佔空間
             except OSError:
                 shutil.copyfile(batch.images_dir / target.name, target)
-    fix.clips = [clip | {"images": sum(_clip_of(stem) == clip["id"] for stem in picked)} for clip in batch.clips if clip["id"] in clips]
+    fix.clips = [clip | {"images": sum(clip_of(stem) == clip["id"] for stem in picked)} for clip in batch.clips if clip["id"] in clips]
     fix.save()
     return fix
 
 
-def build(samples: Path, corrected: Path, target: Path, student: str, pattern: str) -> AutoReport:
-    """samples 是每日取樣的資料夾，corrected 是人工修正過的 21 點資料集（可以還沒有）。"""
+def build(samples: Path, corrected: Path, target: Path, student: str, pattern: str, synthetic: str = "") -> AutoReport:
+    """samples 是每日取樣的資料夾，corrected 是人工修正過的 21 點資料集（可以還沒有）。
+
+    synthetic 是要加入哪些合成批次，空字串代表不用。合成的只放進訓練，驗證一定要用真實的圖片。
+    """
     report = AutoReport(target / "data.yaml")
     human = {split: sorted((corrected / "images" / split).glob("*.jpg")) for split in ("train", "val")}
     report.checked_by_people = bool(human["val"])
-    human_clips = {_clip_of(path.stem) for paths in human.values() for path in paths}
+    human_clips = {clip_of(path.stem) for paths in human.values() for path in paths}
 
     wanted: dict[str, tuple[str, Path, list[str]]] = {}
     for split, paths in human.items():
         for path in paths:
             rows = (corrected / "labels" / split / f"{path.stem}.txt").read_text(encoding="utf-8").splitlines()
             wanted[path.stem] = split, path, [" ".join(row.split()[: 5 + POINTS * 3]) for row in rows if row.strip()]
-    for batch in _batches(samples, pattern):
+    for batch in daily_batches(samples, pattern):
         aside = held_out(batch)
         labelers = {clip["id"]: clip.get("labeler") for clip in batch.clips}
         for stem in batch.images:
-            clip = _clip_of(stem)
+            clip = clip_of(stem)
             if labelers.get(clip) in (None, Path(student).stem):
                 report.same_model += 1  # 用自己的答案教自己，不會變準
                 continue
@@ -93,6 +97,10 @@ def build(samples: Path, corrected: Path, target: Path, student: str, pattern: s
                 continue  # 同一段短片有人工答案時只用人工的；有人工的驗證資料時，不再混入大模型的答案
             people = batch.people(stem)
             wanted[stem] = split, batch.images_dir / f"{stem}.jpg", [_row(person, batch.images[stem]["size"]) for person in people]
+    for batch in daily_batches(samples, synthetic) if synthetic else ():
+        report.synthetic += len(batch.images)
+        for stem, entry in batch.images.items():
+            wanted[stem] = "train", batch.images_dir / f"{stem}.jpg", [_row(person, entry["size"]) for person in batch.people(stem)]
     for split in ("train", "val"):
         chosen = {stem: item for stem, item in wanted.items() if item[0] == split}
         if not chosen:
@@ -100,19 +108,15 @@ def build(samples: Path, corrected: Path, target: Path, student: str, pattern: s
         _write(target, split, chosen)
         report.images[split] = len(chosen)
         report.people[split] = sum(len(rows) for _, _, rows in chosen.values())
-        report.clips[split] = len({_clip_of(stem) for stem in chosen})
+        report.clips[split] = len({clip_of(stem) for stem in chosen})
     _write_settings(report.data)
     return report
 
 
-def _batches(samples: Path, pattern: str) -> Iterator[LabelBatch]:
+def daily_batches(samples: Path, pattern: str) -> Iterator[LabelBatch]:
     for folder in sorted(samples.glob(pattern)):
         if (folder / "batch.json").is_file() and not folder.name.endswith(FIX_SUFFIX):
             yield LabelBatch.open(samples, folder.name)
-
-
-def _clip_of(stem: str) -> str:
-    return stem.rsplit("__", 2)[1]
 
 
 def _row(person: LabelledPerson, size: list[int]) -> str:

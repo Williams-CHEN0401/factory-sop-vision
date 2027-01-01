@@ -54,6 +54,11 @@ def person_code_of(stem: str) -> str:
     return parts[1] if len(parts) == 4 else ""
 
 
+def clip_of(stem: str) -> str:
+    """從檔名取回短片代碼。"""
+    return stem.rsplit("__", 2)[1]
+
+
 def to_yolo_row(person: LabelledPerson, width: int, height: int) -> str:
     x1, y1, x2, y2 = person.box
     values = [(x1 + x2) / 2 / width, (y1 + y2) / 2 / height, (x2 - x1) / width, (y2 - y1) / height]

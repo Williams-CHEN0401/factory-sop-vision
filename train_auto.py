@@ -33,6 +33,7 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="用每日取樣的圖片微調 17 點骨架模型")
     parser.add_argument("--samples", type=Path, help="每日取樣的資料夾；不填就用 config/storage.yaml 的設定")
     parser.add_argument("--batches", default="daily_*", help="要用哪些批次，例如 daily_202701*")
+    parser.add_argument("--synthetic", default="synth_*", help="要加入哪些合成批次，例如 synth_202701*；不用時填 \"\"")
     parser.add_argument("--corrected", type=Path, default=ROOT / "datasets" / "factory-pose", help="人工修正過的資料集")
     parser.add_argument("--data", type=Path, default=ROOT / "datasets" / "auto-pose", help="整理好的資料集放在哪裡")
     parser.add_argument("--weights", default=str(ROOT / "yolo26s-pose.pt"), help="起點模型，也是比較的對象")
@@ -47,6 +48,8 @@ def parse_args() -> argparse.Namespace:
 def print_report(report: AutoReport) -> None:
     for split, title in (("train", "訓練"), ("val", "驗證")):
         print(f"{title}：{report.images[split]} 張圖片、{report.people[split]} 個人，來自 {report.clips[split]} 段短片")
+    if report.synthetic:
+        print(f"- 訓練圖片裡有 {report.synthetic} 張是合成的；驗證只用真實的圖片")
     if report.same_model:
         print(f"- {report.same_model} 張不是由大模型標註，已略過")
     if report.checked_by_people:
@@ -99,7 +102,7 @@ def train(args: argparse.Namespace, report: AutoReport, name: str) -> Path:
 def main() -> int:
     args = parse_args()
     try:
-        report = build(args.samples or samples_folder(), args.corrected, args.data, args.weights, args.batches)
+        report = build(args.samples or samples_folder(), args.corrected, args.data, args.weights, args.batches, args.synthetic)
     except (ConfigError, LabelError) as error:
         print(f"錯誤：{error}", file=sys.stderr)
         return 1
